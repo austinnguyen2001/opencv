@@ -49,6 +49,7 @@
 #include "exif.hpp"
 #undef min
 #undef max
+#include <new>
 #include <iostream>
 #include <fstream>
 #include <cerrno>
@@ -797,8 +798,10 @@ bool imwrite( const String& filename, InputArray _img,
 }
 
 static bool
-imdecode_( const Mat& buf, int flags, Mat& mat )
+imdecode_( const Mat& buf, int flags, Mat& mat, ImageDecodeFailure* failure = NULL )
 {
+    if (failure)
+        *failure = ImageDecodeFailure::Unknown;
     CV_Assert(!buf.empty());
     CV_Assert(buf.isContinuous());
     CV_Assert(buf.checkVector(1, CV_8U) > 0);
@@ -849,8 +852,16 @@ imdecode_( const Mat& buf, int flags, Mat& mat )
         if (decoder->readHeader())
             success = true;
     }
+    catch (const std::bad_alloc& e)
+    {
+        if (failure)
+            *failure = ImageDecodeFailure::OutOfMemory;
+        std::cerr << "imdecode_('" << filename << "'): can't read header: " << e.what() << std::endl;
+    }
     catch (const cv::Exception& e)
     {
+        if (failure && e.code == cv::Error::StsNoMem)
+            *failure = ImageDecodeFailure::OutOfMemory;
         std::cerr << "imdecode_('" << filename << "'): can't read header: " << e.what() << std::endl << std::flush;
     }
     catch (...)
@@ -859,6 +870,8 @@ imdecode_( const Mat& buf, int flags, Mat& mat )
     }
     if (!success)
     {
+        if (failure && *failure == ImageDecodeFailure::Unknown)
+            *failure = decoder->failure();
         decoder.release();
         if (!filename.empty())
         {
@@ -894,8 +907,16 @@ imdecode_( const Mat& buf, int flags, Mat& mat )
         if (decoder->readData(mat))
             success = true;
     }
+    catch (const std::bad_alloc& e)
+    {
+        if (failure)
+            *failure = ImageDecodeFailure::OutOfMemory;
+        std::cerr << "imdecode_('" << filename << "'): can't read data: " << e.what() << std::endl;
+    }
     catch (const cv::Exception& e)
     {
+        if (failure && e.code == cv::Error::StsNoMem)
+            *failure = ImageDecodeFailure::OutOfMemory;
         std::cerr << "imdecode_('" << filename << "'): can't read data: " << e.what() << std::endl << std::flush;
     }
     catch (...)
@@ -913,6 +934,8 @@ imdecode_( const Mat& buf, int flags, Mat& mat )
 
     if (!success)
     {
+        if (failure && *failure == ImageDecodeFailure::Unknown)
+            *failure = decoder->failure();
         mat.release();
         return false;
     }
@@ -940,6 +963,29 @@ Mat imdecode( InputArray _buf, int flags )
     imdecode_( buf, flags, img );
 
     return img;
+}
+
+Mat imdecodeWithFailure(InputArray _buf, int flags, ImageDecodeFailure& failure)
+{
+    CV_TRACE_FUNCTION();
+
+    try
+    {
+        Mat buf = _buf.getMat(), img;
+        imdecode_(buf, flags, img, &failure);
+        return img;
+    }
+    catch (const std::bad_alloc&)
+    {
+        failure = ImageDecodeFailure::OutOfMemory;
+    }
+    catch (const cv::Exception& e)
+    {
+        std::cerr << "imdecodeWithFailure: " << e.what() << std::endl;
+        failure = e.code == cv::Error::StsNoMem ? ImageDecodeFailure::OutOfMemory
+                                               : ImageDecodeFailure::Unknown;
+    }
+    return Mat();
 }
 
 Mat imdecode( InputArray _buf, int flags, Mat* dst )
