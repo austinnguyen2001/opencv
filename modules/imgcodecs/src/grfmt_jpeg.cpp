@@ -181,6 +181,19 @@ error_exit( j_common_ptr cinfo )
 
 
 METHODDEF(void)
+decode_error_exit(j_common_ptr cinfo)
+{
+    auto* failure = static_cast<ImageDecodeFailure*>(cinfo->client_data);
+    const int code = cinfo->err->msg_code;
+    if (code == JERR_OUT_OF_MEMORY || code == JERR_NO_BACKING_STORE)
+        *failure = ImageDecodeFailure::OutOfMemory;
+    else
+        // This includes JPEG features that this libjpeg build cannot decode.
+        *failure = ImageDecodeFailure::InvalidData;
+    error_exit(cinfo);
+}
+
+METHODDEF(void)
 check_scan_limit(j_common_ptr cinfo)
 {
     // libjpeg calls this repeatedly while decoding. input_scan_number advances when an SOS
@@ -188,6 +201,7 @@ check_scan_limit(j_common_ptr cinfo)
     const int scan_count = reinterpret_cast<j_decompress_ptr>(cinfo)->input_scan_number;
     if (scan_count > CV_IO_MAX_JPEG_SCANS)
     {
+        *static_cast<ImageDecodeFailure*>(cinfo->client_data) = ImageDecodeFailure::JpegScanLimitExceeded;
         error_exit(cinfo);
     }
 }
@@ -244,7 +258,8 @@ bool  JpegDecoder::readHeader()
     JpegState* state = new JpegState;
     m_state = state;
     state->cinfo.err = jpeg_std_error(&state->jerr.pub);
-    state->jerr.pub.error_exit = error_exit;
+    state->cinfo.client_data = &m_failure;
+    state->jerr.pub.error_exit = decode_error_exit;
 
     if( setjmp( state->jerr.setjmp_buffer ) == 0 )
     {

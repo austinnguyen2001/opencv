@@ -64,6 +64,7 @@
 #include <png.h>
 #endif
 #include <zlib.h>
+#include <cstdlib>
 
 #include "grfmt_png.hpp"
 
@@ -144,7 +145,19 @@ bool  PngDecoder::readHeader()
     volatile bool result = false;
     close();
 
-    png_structp png_ptr = png_create_read_struct( PNG_LIBPNG_VER_STRING, 0, 0, 0 );
+    // libpng uses the same error callback for malformed data and allocation failures.
+    png_structp png_ptr = png_create_read_struct_2(
+        PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr, this,
+        [](png_structp png, png_alloc_size_t size) -> png_voidp {
+            auto* allocation = std::malloc(size);
+            if (!allocation)
+            {
+                auto* decoder = static_cast<PngDecoder*>(png_get_mem_ptr(png));
+                decoder->m_failure = ImageDecodeFailure::OutOfMemory;
+            }
+            return allocation;
+        },
+        [](png_structp, png_voidp allocation) { std::free(allocation); });
 
     if( png_ptr )
     {
@@ -158,6 +171,11 @@ bool  PngDecoder::readHeader()
 
         if( info_ptr && end_info )
         {
+            png_set_error_fn(png_ptr, this, [](png_structp png, png_const_charp) {
+                auto* decoder = static_cast<PngDecoder*>(png_get_error_ptr(png));
+                if (!decoder->m_buf.empty() && decoder->m_failure == ImageDecodeFailure::Unknown)
+                    decoder->m_failure = ImageDecodeFailure::InvalidData;
+            }, nullptr);
             if( setjmp( png_jmpbuf( png_ptr ) ) == 0 )
             {
                 if( !m_buf.empty() )
