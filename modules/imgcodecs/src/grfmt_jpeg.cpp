@@ -75,6 +75,7 @@ typedef unsigned char boolean;
 
 extern "C" {
 #include "jpeglib.h"
+#include "jerror.h"
 }
 
 #ifndef CV_MANUAL_JPEG_STD_HUFF_TABLES
@@ -121,8 +122,10 @@ stub(j_decompress_ptr)
 }
 
 METHODDEF(boolean)
-fill_input_buffer(j_decompress_ptr)
+fill_input_buffer(j_decompress_ptr cinfo)
 {
+    // A memory source has no more data to resume decoding.
+    ERREXIT(cinfo, JERR_INPUT_EOF);
     return FALSE;
 }
 
@@ -136,7 +139,7 @@ skip_input_data(j_decompress_ptr cinfo, long num_bytes)
     if( num_bytes > (long)source->pub.bytes_in_buffer )
     {
         // We need to skip more data than we have in the buffer.
-        // This will force the JPEG library to suspend decoding.
+        // The next read reaches fill_input_buffer, which reports the end of input.
         source->skip = (int)(num_bytes - source->pub.bytes_in_buffer);
         source->pub.next_input_byte += source->pub.bytes_in_buffer;
         source->pub.bytes_in_buffer = 0;
@@ -523,8 +526,8 @@ bool  JpegDecoder::readData( Mat& img )
                 }
             }
 
-            result = true;
             jpeg_finish_decompress( cinfo );
+            result = true;
         }
     }
 
