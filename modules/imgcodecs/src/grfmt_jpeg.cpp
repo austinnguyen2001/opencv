@@ -91,6 +91,8 @@ extern "C" {
 namespace cv
 {
 
+static const int CV_IO_MAX_JPEG_SCANS = 1000;
+
 struct JpegErrorMgr
 {
     struct jpeg_error_mgr pub;
@@ -108,6 +110,7 @@ struct JpegState
     jpeg_decompress_struct cinfo; // IJG JPEG codec structure
     JpegErrorMgr jerr; // error processing manager state
     JpegSource source; // memory buffer source
+    jpeg_progress_mgr progress;
 };
 
 /////////////////////// Error processing /////////////////////
@@ -174,6 +177,19 @@ error_exit( j_common_ptr cinfo )
 }
 
 
+METHODDEF(void)
+check_scan_limit(j_common_ptr cinfo)
+{
+    // libjpeg calls this repeatedly while decoding. input_scan_number advances when an SOS
+    // is read, so the first scan over the limit is rejected before its data is decoded.
+    const int scan_count = reinterpret_cast<j_decompress_ptr>(cinfo)->input_scan_number;
+    if (scan_count > CV_IO_MAX_JPEG_SCANS)
+    {
+        error_exit(cinfo);
+    }
+}
+
+
 /////////////////////// JpegDecoder ///////////////////
 
 
@@ -230,6 +246,9 @@ bool  JpegDecoder::readHeader()
     if( setjmp( state->jerr.setjmp_buffer ) == 0 )
     {
         jpeg_create_decompress( &state->cinfo );
+        state->progress = jpeg_progress_mgr();
+        state->progress.progress_monitor = check_scan_limit;
+        state->cinfo.progress = &state->progress;
 
         if( !m_buf.empty() )
         {
