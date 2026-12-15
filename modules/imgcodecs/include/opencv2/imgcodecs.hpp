@@ -326,6 +326,17 @@ reallocations when the function is called repeatedly for images of the same size
 */
 CV_EXPORTS Mat imdecode( InputArray buf, int flags, Mat* dst);
 
+enum class ImageDecodeFailure
+{
+    Unknown,
+    InvalidData,
+    JpegScanLimitExceeded,
+    OutOfMemory,
+};
+
+// Like imdecode; on an empty result failure identifies a recognized decode failure.
+CV_EXPORTS Mat imdecodeWithFailure(InputArray buf, int flags, ImageDecodeFailure& failure);
+
 /** @brief Reads a multi-page image from a buffer in memory.
 
 The function imdecodemulti reads a multi-page image from the specified buffer in the memory. If the buffer is too short or

@@ -72,6 +72,7 @@ public:
     virtual int setScale( const int& scale_denom );
     virtual bool readHeader() = 0;
     virtual bool readData( Mat& img ) = 0;
+    ImageDecodeFailure failure() const { return m_failure; }
 
     /// Called after readData to advance to the next page, if any.
     virtual bool nextPage() { return false; }
@@ -90,6 +91,7 @@ protected:
     Mat m_buf;
     bool m_buf_supported;
     ExifReader m_exif;
+    ImageDecodeFailure m_failure = ImageDecodeFailure::Unknown;
 };
 
 
